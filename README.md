@@ -97,7 +97,9 @@ Most programs need only `Worker`. The comment at the top of [`iii_sdk.kova`](src
 - A function that panics ends the worker: Kova has no way to catch a panic. Answer with an `ErrorBody` instead.
 - On a stop, the calls under way have 10 s to answer.
 - Request and response schemas are written by hand, as JSON text in `Registration`.
-- The effects of a worker are the word of its author (`self-declared`): `fx::check` doesn't read Kova yet.
+- The effects of a worker are the word of its author (`self-declared`): `fx::check` doesn't read Kova yet. A tool that
+  knows more says what it did in `fx::EarnedBy`, or as `earned_by` in `interface.json`, and the engine gives the grade
+  from that.
 - JSON nests 64 levels deep at most.
 
 ## Development

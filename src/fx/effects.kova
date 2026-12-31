@@ -20,7 +20,9 @@
 //
 // The engine's own check (`fx::check`) reads the source of a worker and writes
 // `interface.json`, but not of one in Kova. So the registration carries what the
-// author wrote, with the grade that says so: `self-declared`. A function that
+// author wrote, with the grade that says so: `self-declared`. A tool that looked
+// at the function says in `EarnedBy` what it did, here or as `earned_by` in
+// `interface.json`, and the engine gives the grade from that. A function that
 // `interface.json` has keeps what the file says.
 
 import std
@@ -202,11 +204,88 @@ fn effect_of(kind: String, name: String, place: String) Effect {
     return Effect{ entry: "{\"kind\":\"${kind}\",\"name\":${quoted(name)},\"place\":${place}}" }
 }
 
+// How a tool knows the effects of a function.
+pub enum Method {
+    // The author wrote them down.
+    Stated,
+    // It read the code, and did not follow each path.
+    Read,
+    // It ran the function and compared.
+    Tested,
+    // A compiler took them from each path of the code.
+    Compiled,
+    // A checker accepted a proof about the code.
+    Proved,
+}
+
+// How much of something a test took: the cases that passed, the lines that ran.
+pub struct Share {
+    pub all: usize,
+    pub done: usize,
+}
+
+// What a tool did to know the effects of a function. It says no grade: the
+// engine works that out, by one rule for each language.
+pub struct EarnedBy {
+    // The tool and its version, as `kova 0.4.0`.
+    pub tool: String,
+    pub method: Method,
+    // What can hide an effect from the tool, as a call into C. `null` says that
+    // the tool doesn't look for it, an empty list that there is nothing.
+    pub gaps: ?List<String> = null,
+    // What it takes as true with no check.
+    pub assumes: List<String> = List<String>.new(),
+    // The cases of a test, and the ones that passed.
+    pub cases: ?Share = null,
+    // The lines of the function, and the ones that ran.
+    pub lines: ?Share = null,
+}
+
+// As the engine takes it.
+pub fn (by: EarnedBy).json() String {
+    let method: String
+    match by.method {
+        Method.Stated => method = "stated"
+        Method.Read => method = "read"
+        Method.Tested => method = "tested"
+        Method.Compiled => method = "compiled"
+        Method.Proved => method = "proved"
+    }
+    var out: String = "{\"tool\":${quoted(by.tool)},\"method\":\"${method}\",\"language\":\"kova\""
+    if by.gaps != null {
+        out->append(",\"gaps\":[${quoted_all(by.gaps)}]")
+    }
+    if by.assumes.len() > 0 {
+        out->append(",\"assumes\":[${quoted_all(by.assumes)}]")
+    }
+    if by.cases != null {
+        out->append(",\"cases\":{\"all\":${by.cases.all},\"passed\":${by.cases.done}}")
+    }
+    if by.lines != null {
+        out->append(",\"lines\":{\"all\":${by.lines.all},\"ran\":${by.lines.done}}")
+    }
+    out->append("}")
+    return out
+}
+
+fn quoted_all(texts: List<String>) String {
+    var out: String = ""
+    for i, text in texts {
+        if i > 0 {
+            out->push(',')
+        }
+        out->append(quoted(text))
+    }
+    return out
+}
+
 // All that a function does, on its registration. An empty list says that it does
 // nothing outside its own process.
 pub struct Effects {
     pub list: List<Effect>,
     pub laws: List<Law> = List<Law>.new(),
+    // `null`: the list is the word of the author.
+    pub earned_by: ?EarnedBy = null,
 }
 
 // As the engine takes them: the author's word is the grade `self-declared`.
@@ -218,7 +297,11 @@ pub fn (e: Effects).json() String {
         }
         out->append(effect.entry)
     }
-    out->append("],\"grade\":\"self-declared\",\"laws\":[")
+    if e.earned_by == null {
+        out->append("],\"grade\":\"self-declared\",\"laws\":[")
+    } else {
+        out->append("],\"laws\":[")
+    }
     for i, law in e.laws {
         if i > 0 {
             out->push(',')
@@ -229,7 +312,11 @@ pub fn (e: Effects).json() String {
             Law.Deterministic => out->append("\"deterministic\"")
         }
     }
-    out->append("]}")
+    out->append("]")
+    if e.earned_by != null {
+        out->append(",\"earned_by\":${e.earned_by.json()}")
+    }
+    out->append("}")
     return out
 }
 

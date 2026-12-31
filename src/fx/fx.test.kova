@@ -269,6 +269,7 @@ test "the author's effects are written as the engine takes them" {
             Effect.unknown("legacy::export"),
         ]),
         laws: List<Law>.from([Law.Idempotent, Law.Commutative]),
+        ..
     }
     let expected: String = r#"{"list":[{"kind":"write","name":"notes:Notes","place":{"folder":"data/notes","config":"adapter.config.file_path","default":"data/notes"}},{"kind":"connect","name":"notes:Mail","place":{"env":"MAIL_URL"}},{"kind":"call","function":"notes::save"},{"kind":"unknown","function":"legacy::export"}],"grade":"self-declared","laws":["idempotent","commutative"]}"#
     testing::expect(effects.json() == expected)
@@ -305,4 +306,20 @@ test "a function named in a payload is checked and marked" {
         r#"{"properties":{"x-iii-function-ref":{"type":"string"}},"default":{"x-iii-function-ref":true}}"#,
     )
     testing::expect(plain.error == null && !marks_function_ref(plain))
+}
+
+test "what a tool did goes with the effects, and then no grade" {
+    let by = EarnedBy{
+        tool: "kova 0.4.0",
+        method: Method.Compiled,
+        gaps: List<String>.from(["`zlib` calls \"C\""]),
+        ..
+    }
+    let effects = Effects{
+        list: List<Effect>.from([Effect.call("a::b")]),
+        earned_by: own by,
+        ..
+    }
+    let expected: String = r#"{"list":[{"kind":"call","function":"a::b"}],"laws":[],"earned_by":{"tool":"kova 0.4.0","method":"compiled","language":"kova","gaps":["`zlib` calls \"C\""]}}"#
+    testing::expect(effects.json() == expected)
 }

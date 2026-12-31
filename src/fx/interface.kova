@@ -156,7 +156,13 @@ fn parse(text: own String) Map<String, Entry>!LimitError {
         }
         var effects: String = "{\"list\":${member_text(entry, "effects")}"
         effects->append(",\"grade\":${member_text(entry, "grade")}")
-        effects->append(",\"laws\":${member_text(entry, "laws")}}")
+        effects->append(",\"laws\":${member_text(entry, "laws")}")
+        // What a tool did to know the effects: the engine gives the grade from it.
+        let earned: String = member_text(entry, "earned_by")
+        if earned != "null" {
+            effects->append(",\"earned_by\":${earned}")
+        }
+        effects->append("}")
         functions->put(
             own id,
             Entry{
