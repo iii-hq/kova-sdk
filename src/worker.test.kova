@@ -861,3 +861,34 @@ test "a worker hears of its connection and of the observers it placed" (sim: tes
     testing::expect(ended.error != null && ended.error.code == "WORKER_NAMESPACE_CONFLICT")
     testing::expect(story(stage.worker) == "started false; connected true; mine active; stopped")
 }
+
+fn (call: Call).doubled() String!ErrorBody {
+    let n: i64 = try call.input<i64>()
+    return to_json(n * 2)
+}
+
+test "a function that only computes says so with evidence" (sim: testing::World) {
+    let io_sim: std::Io = sim.io()
+    let io: std::Io = io_sim.within(600s)
+    let cpu: std::Cpu = io.cpu()
+    var stage: Stage = try Stage.new(sim, WorkerHooks<Notes>{ .. }, io)
+    stage.worker.register_pure(Registration{ id: "n::doubled", .. }, Call.doubled, cpu)
+    let ended: !Rejection
+    taskgroup (io) {
+        ended = spawn play(stage.worker, stage.stop, io)
+        var engine: fake::Engine = try fake::Engine.accept(mut stage.listener, io)
+        try engine->welcome(ALL, io)
+        let sent: String = try engine->until("registerfunction", io)
+        testing::expect(
+            sent.contains(
+                "\"effects\":{\"list\":[],\"laws\":[],\"earned_by\":{\"tool\":\"kova\",\"method\":\"compiled\",\"language\":\"kova\",\"gaps\":[],\"assumes\":[",
+            ),
+        )
+        try confirm(mut engine, "n::doubled", 1, "", io)
+        try time::sleep(100ms, io)
+        let asked = Request{ function_id: "n::doubled", data: "21", .. }
+        testing::expect(ask(stage.worker, asked, io) == "42")
+        stage.stop.request()
+    }
+    testing::expect(ended.error == null)
+}

@@ -100,6 +100,8 @@ Most programs need only `Worker`. The comment at the top of [`iii_sdk.kova`](src
 - The effects of a worker are the word of its author (`self-declared`): `fx::check` doesn't read Kova yet. A tool that
   knows more says what it did in `fx::EarnedBy`, or as `earned_by` in `interface.json`, and the engine gives the grade
   from that.
+- A function that only computes goes in with `register_pure`. It gets the call and nothing else, no `std::Io` and no
+  worker, so the compiler of Kova has shown that it has no effects, and the engine gives it `confirmed`.
 - JSON nests 64 levels deep at most.
 
 ## Development

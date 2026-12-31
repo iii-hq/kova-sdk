@@ -288,6 +288,24 @@ pub struct Effects {
     pub earned_by: ?EarnedBy = null,
 }
 
+// Of a function that the compiler knows to have no I/O: see `Worker.register_pure`.
+pub fn Effects.nothing(laws: own List<Law>) Effects {
+    return Effects{
+        list: List<Effect>.new(),
+        laws: own laws,
+        earned_by: EarnedBy{
+            tool: "kova",
+            method: Method.Compiled,
+            gaps: List<String>.new(),
+            assumes: List<String>.from([
+                "it calls no C code that has an effect",
+                "it changes nothing that another call reads",
+            ]),
+            ..
+        },
+    }
+}
+
 // As the engine takes them: the author's word is the grade `self-declared`.
 pub fn (e: Effects).json() String {
     var out: String = "{\"list\":["

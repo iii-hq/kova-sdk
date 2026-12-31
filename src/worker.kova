@@ -6,6 +6,7 @@
 // do, and the engine hears of it only for the observers of the function. What the
 // caller sees is the same.
 
+import iii_sdk::fx
 import iii_sdk::streams
 import std
 import std::json
@@ -32,8 +33,12 @@ pub enum Handler<W: std::AnyThread> {
     Plain {
         run: fn(Worker<W>, Call, std::Io) String!ErrorBody,
     },
-    // It answers with `reply->send` and may go on writing to streams after that.
-    // Only the engine calls it.
+    // The same, from the call alone: see `Worker.register_pure`.
+    Pure {
+        run: fn(Call) String!ErrorBody,
+    },
+    // It answers with `reply->send` and may go on writing to streams after that. Only the engine
+    // calls it.
     Streaming {
         run: fn(Worker<W>, Call, mut Answering, std::Io) !ErrorBody,
     },
@@ -243,6 +248,25 @@ pub fn (worker: Worker<W>).register(
     worker.host(registration, Handler<W>.Plain{ run: run }, Hooks<W>{ .. }, cpu)
 }
 
+// Hosts a function that only computes. It gets no `std::Io` and no worker, and a function can't
+// take them from around it, so the compiler of Kova proves that it does nothing outside its own
+// process: the registration says so, with the evidence. What is left to its author is in `assumes`.
+pub fn (worker: Worker<W>).register_pure(
+    registration: Registration,
+    run: own fn(Call) String!ErrorBody,
+    cpu: std::Cpu,
+) {
+    var pure: Registration = registration.clone()
+    let laws: List<fx::Law>
+    if registration.effects != null {
+        laws = registration.effects.laws.clone()
+    } else {
+        laws = List<fx::Law>.new()
+    }
+    pure.effects = fx::Effects.nothing(own laws)
+    worker.host(pure, Handler<W>.Pure{ run: run }, Hooks<W>{ .. }, cpu)
+}
+
 // Hosts a function that answers before it ends, to go on writing to streams.
 pub fn (worker: Worker<W>).register_streaming(
     registration: Registration,
@@ -286,7 +310,7 @@ pub fn (worker: Worker<W>).host(
     prepared.needs_v2 = prepared.needs_v2 || hooks.selects() || hooks.deliver != null
     let streams: bool
     match handler {
-        Handler<W>.Plain => streams = false
+        Handler<W>.Plain, Handler<W>.Pure => streams = false
         Handler<W>.Streaming => streams = true
     }
     lock mut worker.functions {
@@ -629,6 +653,17 @@ fn (worker: Worker<W>).serve(call: own Call, io: std::Io) {
             }
             worker.finish(mut served, plan, origin, mut answered, io)
         }
+        Handler<W>.Pure => {
+            let run: fn(Call) String!ErrorBody = plan.handler.run
+            var answered = Answered{ .. }
+            let result: String!ErrorBody = run(served)
+            if result.error != null {
+                answered.failure = result.error.clone()
+            } else {
+                answered.result = own result
+            }
+            worker.finish(mut served, plan, origin, mut answered, io)
+        }
         Handler<W>.Streaming => worker.serve_streaming(served, plan, origin, io)
     }
     worker.leave()
@@ -641,7 +676,7 @@ fn (worker: Worker<W>).serve_streaming(call: Call, plan: Plan<W>, origin: Origin
     let run: fn(Worker<W>, Call, mut Answering, std::Io) !ErrorBody
     match plan.handler {
         Handler<W>.Streaming => run = plan.handler.run
-        Handler<W>.Plain => return
+        Handler<W>.Plain, Handler<W>.Pure => return
     }
     let early = std::Channel<String>.new(1)
     var copy: Call = call.clone()
@@ -1081,16 +1116,22 @@ fn (worker: Worker<W>).answer_local(call: mut Call, io: std::Io) Reply {
         let missing: ErrorBody = ErrorBody.new("function_not_found", "Function not found")
         return Reply.Failure{ failure: CallError.Remote{ body: own missing } }
     }
-    let run: fn(Worker<W>, Call, std::Io) String!ErrorBody
-    match plan.handler {
-        Handler<W>.Plain => run = plan.handler.run
-        Handler<W>.Streaming => return Reply.Failure{ failure: CallError.Cancelled }
-    }
     call.traces_payloads = worker.client.traces(call.function_id, call.data)
     call->trace_from(worker.client.telemetry, io)
     let started: std::Timestamp = time::now(io)
     let from: std::Instant = time::monotonic(io)
-    let result: String!ErrorBody = run(worker, call, io)
+    let result: String!ErrorBody
+    match plan.handler {
+        Handler<W>.Plain => {
+            let run: fn(Worker<W>, Call, std::Io) String!ErrorBody = plan.handler.run
+            result = run(worker, call, io)
+        }
+        Handler<W>.Pure => {
+            let run: fn(Call) String!ErrorBody = plan.handler.run
+            result = run(call)
+        }
+        Handler<W>.Streaming => return Reply.Failure{ failure: CallError.Cancelled }
+    }
     let took: std::Duration = time::monotonic(io) - from
     var answered = Answered{ .. }
     if result.error != null {
